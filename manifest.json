@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "name": "queens",
+  "description": "Quickly Solve Queens",
+  "version": "0.0.1",
+  "permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "64": "icons/icon.png"
+  },
+  "browser_action": {
+    "default_icon": {
+      "64": "icons/icon.png"
+    },
+    "default_title": "queens"
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["injected.js"]
+    }
+  ]
+}

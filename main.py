@@ -3,10 +3,14 @@ from typing import List, Tuple, Dict, Set
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+import uvicorn
+import time
 
 from pydantic import BaseModel
 
 from cvc5.pythonic import Bool, And, Or, Not, Solver, Implies, sat
+
+import argparse
 
 app = FastAPI()
 
@@ -78,20 +82,7 @@ def exactly_one(elems: List[Bool]):
         at_most_one(elems),
     )
 
-
-@app.post("/solve/")
-def handle_solve(grid_req: GridReq):
-    n = len(grid_req.grid)
-    if not 3 <= n <= 10:
-        raise HTTPException(status_code=400, detail="Invalid grid size, needs to be between 3 and 10.")
-
-    for row in grid_req.grid:
-        if len(row) != n:
-            raise HTTPException(status_code=400, detail=f"Needs to be square got {n} x {len(row)}")
-
-    for row in grid_req.grid:
-        print(row)
-
+def solve(n: int, grid_req: List[List[int]]) -> Tuple[bool, List[List[int]]]:
     grid = []
     for i in range(n):
         row = []
@@ -99,7 +90,7 @@ def handle_solve(grid_req: GridReq):
             row.append(Bool(f"x_{i}_{j}"))
         grid.append(row)
 
-    groups = get_groups(grid_req.grid)
+    groups = get_groups(grid_req)
 
     # make sure there is only one row
     # make sure there is one column
@@ -116,13 +107,14 @@ def handle_solve(grid_req: GridReq):
     for group in groups:
         s.append(exactly_one([grid[i][j] for (i, j) in groups[group]]))
 
-    edges = get_edges(grid_req.grid)
+    edges = get_edges(grid_req)
     for (i, j), neighbors in edges.items():
-        s.append(at_most_one([grid[i][j], *[grid[k][l] for (k, l) in neighbors]]))
+        for (k, l) in neighbors:
+            s.append(at_most_one([grid[i][j], grid[k][l]]))
+
 
     if s.check() != sat:
-        raise HTTPException(status_code=404, detail="No solution found.")
-
+        return (False, [])
 
     result = s.model()
 
@@ -130,9 +122,42 @@ def handle_solve(grid_req: GridReq):
     for row in grid:
         api_return.append([1 if result[row[i]] else 0 for i in range(n)])
 
-    print("====== SOLUTION  ======")
-    for row in api_return:
+    return (True, api_return)
+
+DELAY = 0
+
+@app.post("/solve/")
+def handle_solve(grid_req: GridReq):
+    n = len(grid_req.grid)
+    if not 3 <= n <= 10:
+        raise HTTPException(status_code=400, detail="Invalid grid size, needs to be between 3 and 10.")
+
+    for row in grid_req.grid:
+        if len(row) != n:
+            raise HTTPException(status_code=400, detail=f"Needs to be square got {n} x {len(row)}")
+
+    for row in grid_req.grid:
         print(row)
 
-    return api_return
+    (solved, solution) = solve(n, grid_req.grid)
+    if not solution:
+        raise HTTPException(status_code=404, detail="Unable to solve")
 
+    if DELAY > 0:
+        time.sleep(DELAY)
+
+    print("====== SOLUTION  ======")
+    for row in solution:
+        print(row)
+
+    return solution
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--delay', default=0)
+    args = parser.parse_args()
+    DELAY = int(args.delay)
+
+    if DELAY > 0:
+        print(f"Starting with delay: {DELAY} seconds")
+    uvicorn.run(app)
